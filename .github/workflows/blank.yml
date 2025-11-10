@@ -1,17 +1,43 @@
-name: GitHub Pages
+# Workflow: Deploy static site to GitHub Pages
+# Trigger: runs on every push to the main branch
+name: Deploy static site to GitHub Pages
 
 on:
   push:
     branches:
-      - main  # or your default branch
+      - main
 
 jobs:
   deploy:
+    # Use the latest Ubuntu runner
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v3
+      # 1) Check out the repository so the workflow can access the site's files.
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Prevent using the checked-out repository's credentials so the Pages action
+          # will use the token we pass explicitly.
+          persist-credentials: false
+          # Fetch full history (useful if the action or scripts need tags/commit history)
+          fetch-depth: 0
+
+      # 2) Configure a git user for commits the action will create on the pages branch.
+      - name: Configure git user
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      # 3) Publish the repository root to GitHub Pages using peaceiris/actions-gh-pages@v3.
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v3
         with:
+          # Use the automatically provided GITHUB_TOKEN to authenticate the push.
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          # Deploy the repository root (./) so your HTML/CSS/JS at the repo root is published.
           publish_dir: ./
+          # Set the branch that will contain the published site (default is gh-pages).
+          publish_branch: gh-pages
+          # (Optional) If you want to keep files that previously existed on the pages branch,
+          # you can set keep_files: true. Default behavior overwrites the branch.
