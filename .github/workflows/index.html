@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Shared List — Live</title>
+  <style>
+    :root{
+      --bg:#0f1724; --card:#0b1220; --muted:#9aa6b2; --accent:#6ee7b7;
+      --danger:#ff6b6b; --glass: rgba(255,255,255,0.03);
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%; margin:0; background:linear-gradient(180deg,#071022 0%, #07172a 100%); color:#e6eef6}
+    .wrap{max-width:920px; margin:40px auto; padding:28px; background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); border-radius:12px; box-shadow: 0 6px 30px rgba(2,6,23,0.7)}
+    header{display:flex; align-items:center; justify-content:space-between; gap:12px}
+    header h1{font-size:20px; margin:0}
+    .small{color:var(--muted); font-size:13px}
+    .controls{display:flex; gap:8px; align-items:center}
+    input[type="text"]{padding:10px 12px; border-radius:8px; border:1px solid rgba(255,255,255,0.03); background:var(--glass); color:inherit; min-width:240px}
+    button{padding:10px 12px; border-radius:8px; border:0; background:linear-gradient(90deg,var(--accent),#3dd9b2); color:#022; cursor:pointer; font-weight:600}
+    button.ghost{background:transparent; border:1px solid rgba(255,255,255,0.04); color:var(--muted); font-weight:500}
+    main{margin-top:18px}
+    .list{margin:0; padding:0; list-style:none; display:grid; gap:10px}
+    .item{display:flex; gap:12px; align-items:center; padding:12px; border-radius:10px; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.02)}
+    .item .text{flex:1; word-break:break-word}
+    .item .meta{color:var(--muted); font-size:12px}
+    .actions{display:flex; gap:8px; align-items:center}
+    .iconbtn{padding:8px 10px; border-radius:8px; border:0; background:transparent; color:var(--muted); cursor:pointer}
+    .iconbtn.danger{color:var(--danger)}
+    .editing{outline:2px dashed rgba(110,231,183,0.12); background:rgba(110,231,183,0.02)}
+    .footer{margin-top:14px; color:var(--muted); font-size:13px; display:flex; justify-content:space-between; align-items:center}
+    a.link{color:var(--accent); text-decoration:none}
+    @media(max-width:640px){
+      .controls{flex-direction:column; align-items:stretch}
+      input[type="text"]{width:100%}
+      header{gap:8px}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Shared List (public)</h1>
+        <div class="small">Everyone can edit. Changes sync live for all visitors.</div>
+      </div>
+      <div class="controls">
+        <input id="newItem" type="text" placeholder="Add an item and press ➕" />
+        <button id="addBtn">Add</button>
+        <button id="clearBtn" class="ghost">Clear all</button>
+      </div>
+    </header>
+
+    <main>
+      <ul id="list" class="list"></ul>
+      <div class="footer">
+        <div class="small">Realtime via Firebase Realtime Database</div>
+        <div class="small">Status: <span id="status">disconnected</span></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Firebase v9 modular (CDN) -->
+  <script type="module">
+    // --- PASTE YOUR FIREBASE CONFIG BELOW ---
+    // Create a Firebase project and Realtime Database, then replace the object
+    const firebaseConfig = {
+  apiKey: "AIzaSyCxzM6wSRXlp46n6eV9ZrDo4WI_OKt8jTk",
+  authDomain: "heya-5bd19.firebaseapp.com",
+  databaseURL: "https://heya-5bd19-default-rtdb.firebaseio.com",
+  projectId: "heya-5bd19",
+  storageBucket: "heya-5bd19.firebasestorage.app",
+  messagingSenderId: "605748157763",
+  appId: "1:605748157763:web:e7ec8a4361adc93f74e3f6",
+  measurementId: "G-KVZDC8EJ4K"
+    };
+    // --- end config ---
+
+    // Imports (CDN)
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
+    import {
+      getDatabase, ref, push, set, onValue, remove, update, onDisconnect, off
+    } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-database.js";
+
+    // init
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const listRef = ref(db, 'sharedList/items');
+
+    // UI refs
+    const listEl = document.getElementById('list');
+    const newItemInput = document.getElementById('newItem');
+    const addBtn = document.getElementById('addBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const statusEl = document.getElementById('status');
+
+    // helpers
+    function formatTime(ts){
+      const d = new Date(ts);
+      return d.toLocaleString();
+    }
+
+    function createItemEl(key, data){
+      const li = document.createElement('li');
+      li.className = 'item';
+      li.dataset.key = key;
+
+      const txt = document.createElement('div');
+      txt.className = 'text';
+      txt.textContent = data.text || '';
+      txt.contentEditable = false;
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = 'by: ' + (data.author || 'anon') + ' • ' + formatTime(data.ts || Date.now());
+
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.className = 'iconbtn';
+      editBtn.title = 'Edit';
+      editBtn.innerHTML = '✏️';
+      editBtn.onclick = () => startEdit(li, key, data);
+
+      const saveBtn = document.createElement('button');
+      saveBtn.className = 'iconbtn';
+      saveBtn.title = 'Save';
+      saveBtn.innerHTML = '💾';
+      saveBtn.style.display = 'none';
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'iconbtn danger';
+      delBtn.title = 'Delete';
+      delBtn.innerHTML = '🗑️';
+      delBtn.onclick = () => {
+        if (!confirm('Delete this item?')) return;
+        remove(ref(db, `sharedList/items/${key}`));
+      };
+
+      actions.appendChild(editBtn);
+      actions.appendChild(saveBtn);
+      actions.appendChild(delBtn);
+
+      li.appendChild(txt);
+      li.appendChild(meta);
+      li.appendChild(actions);
+
+      // save action
+      saveBtn.onclick = () => {
+        const newText = txt.textContent.trim();
+        if (!newText) { alert('Text cannot be empty'); return; }
+        update(ref(db, `sharedList/items/${key}`), { text: newText, ts: Date.now() });
+        finishEdit(li, txt, saveBtn, editBtn);
+      };
+
+      return li;
+    }
+
+    function startEdit(li, key, data){
+      const txt = li.querySelector('.text');
+      const editBtn = li.querySelector('.iconbtn');
+      const saveBtn = li.querySelectorAll('.iconbtn')[1];
+      txt.contentEditable = true;
+      txt.classList.add('editing');
+      txt.focus();
+      editBtn.style.display = 'none';
+      saveBtn.style.display = 'inline-block';
+      // place cursor at end
+      document.execCommand('selectAll', false, null);
+      document.getSelection().collapseToEnd();
+    }
+
+    function finishEdit(li, txt, saveBtn, editBtn){
+      txt.contentEditable = false;
+      txt.classList.remove('editing');
+      saveBtn.style.display = 'none';
+      if (editBtn) editBtn.style.display = 'inline-block';
+    }
+
+    // Real-time listener: whenever the DB path changes, rebuild
+    let firstLoad = true;
+    const unsub = onValue(listRef, (snapshot) => {
+      statusEl.textContent = 'connected';
+      // snapshot val is an object keyed by push id, or null
+      const data = snapshot.val() || {};
+      // create an ordered array of [key, item], sorted by ts descending
+      const arr = Object.entries(data).sort((a,b) => (b[1].ts || 0) - (a[1].ts || 0));
+      // build DOM
+      listEl.innerHTML = '';
+      for (const [key, item] of arr) {
+        const el = createItemEl(key, item);
+        // replace meta to show fresh timestamp if updated
+        el.querySelector('.meta').textContent = 'by: ' + (item.author || 'anon') + ' • ' + formatTime(item.ts || 0);
+        listEl.appendChild(el);
+      }
+      if (firstLoad) {
+        firstLoad = false;
+      }
+    }, (err) => {
+      console.error('DB onValue failed', err);
+      statusEl.textContent = 'error';
+    });
+
+    // add new item
+    function addItem(text){
+      if (!text) return;
+      const newRef = push(listRef);
+      set(newRef, {
+        text,
+        author: 'public',
+        ts: Date.now()
+      });
+      newItemInput.value = '';
+      newItemInput.focus();
+    }
+
+    addBtn.addEventListener('click', ()=> addItem(newItemInput.value.trim()));
+    newItemInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        addItem(newItemInput.value.trim());
+      }
+    });
+
+    // Clear all (removes node)
+    clearBtn.addEventListener('click', () => {
+      if (!confirm('Clear entire list for everyone?')) return;
+      set(ref(db, 'sharedList/items'), null);
+    });
+
+    // connection status indicator using onDisconnect as a crude status (optional)
+    window.addEventListener('beforeunload', () => {
+      // remove any ephemeral indicators if you want on disconnect
+    });
+
+  </script>
+</body>
+</html>
